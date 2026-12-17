@@ -107,10 +107,10 @@ function computeTarget(relSeq: number): Map<string, number> {
     }
     const eq = Number(equity);
     const keep = priced
-      .map((m) => m.symbol)
-      .filter((s) => deviation.has(s)
-        && eq > 0 && Number(positionValue(symbols.find((m) => m.symbol === s)!)) / eq > 0.01
-        && deviation.get(s)! <= DIP_EXIT);
+      .filter((m) => deviation.has(m.symbol)
+        && eq > 0 && Number(positionValue(m)) / eq > 0.01
+        && deviation.get(m.symbol)! <= DIP_EXIT)
+      .map((m) => m.symbol);
     const fresh = [...deviation.entries()]
       .filter(([s, d]) => d < -DIP_ENTRY && !keep.includes(s))
       .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))
@@ -121,7 +121,7 @@ function computeTarget(relSeq: number): Map<string, number> {
   // Participation floor: a quiet window must still clear the minimum
   // trade count, so late in the window hold a slice of everything.
   if (relSeq >= FLOOR_BAR && fills < FLOOR_MIN_FILLS) {
-    const w = FLOOR_WEIGHT + 0.04 * floorAttempts;
+    const w = Math.min(FLOOR_WEIGHT + 0.04 * floorAttempts, 0.2);
     floorAttempts += 1;
     for (const m of priced) target.set(m.symbol, Math.max(target.get(m.symbol) ?? 0, w));
   }
@@ -144,7 +144,9 @@ function ordersForTarget(target: Map<string, number>): Order[] {
     if (current - want > BAND && value > 0n) {
       const qty = heldQty.get(meta.symbol) ?? 0n;
       const sellQty = (qty * BigInt(Math.round(((current - want) / current) * 1_000_000))) / 1_000_000n;
-      if (sellQty > 0n) {
+      // A sell worth less than the minimum notional would only be rejected.
+      const sellValue = (value * BigInt(Math.round(((current - want) / current) * 1_000_000))) / 1_000_000n;
+      if (sellQty > 0n && sellValue >= minNotional) {
         orders.push({ side: 'sell', client_id: `o${++orderCounter}`, symbol: meta.symbol, amount: sellQty, bps: SELL_SLIPPAGE_BPS });
         soldSomething = true;
       }
